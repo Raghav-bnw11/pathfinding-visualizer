@@ -186,14 +186,3 @@ Module 8  — UI Controls & Stats
 - Async animation with requestAnimationFrame patterns
 - Modular JavaScript architecture
 
----
-
-## 👨‍💻 Author
-
-Built as a resume/portfolio project demonstrating strong understanding of Data Structures and Algorithms.
-
----
-
-## 📄 License
-
-MIT — free to use, modify, and showcase.
