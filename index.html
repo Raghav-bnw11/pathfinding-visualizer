@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Smart Pathfinding Visualizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+  <style>
+    /* ============================================================
+       DESIGN SYSTEM — CSS Variables
+       ============================================================ */
+    :root {
+      --bg:          #0a0c10;
+      --surface:     #111520;
+      --panel:       #161b27;
+      --border:      #1e2a3a;
+      --accent:      #00d4ff;
+      --accent2:     #7b2fff;
+      --green:       #00ff88;
+      --red:         #ff3355;
+      --yellow:      #ffd700;
+      --muted:       #4a5568;
+      --text:        #c8d6e5;
+      --text-dim:    #5a6a7e;
+      --font-mono:   'Share Tech Mono', monospace;
+      --font-ui:     'Exo 2', sans-serif;
+      --radius:      6px;
+      --glow-cyan:   0 0 12px rgba(0,212,255,0.5);
+      --glow-green:  0 0 12px rgba(0,255,136,0.5);
+      --glow-purple: 0 0 12px rgba(123,47,255,0.5);
+      --glow-red:    0 0 12px rgba(255,51,85,0.5);
+    }
+
+    /* ============================================================
+       RESET & BASE
+       ============================================================ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      font-family: var(--font-ui);
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* ============================================================
+       SCANLINE OVERLAY — Gives it that terminal/HUD feel
+       ============================================================ */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.06) 2px,
+        rgba(0,0,0,0.06) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ============================================================
+       HEADER
+       ============================================================ */
+    header {
+      padding: 10px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    .logo {
+      font-family: var(--font-mono);
+      font-size: 1.1rem;
+      color: var(--accent);
+      text-shadow: var(--glow-cyan);
+      letter-spacing: 2px;
+    }
+    .logo span { color: var(--accent2); }
+    .tagline {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-left: 4px;
+    }
+    .header-badge {
+      margin-left: auto;
+      background: rgba(0,212,255,0.08);
+      border: 1px solid rgba(0,212,255,0.25);
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 0.7rem;
+      font-family: var(--font-mono);
+      color: var(--accent);
+    }
+
+    /* ============================================================
+       MAIN LAYOUT
+       ============================================================ */
+    .app {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      gap: 0;
+    }
+
+    /* LEFT PANEL */
+    .sidebar {
+      width: 260px;
+      min-width: 260px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      flex-shrink: 0;
+    }
+    .sidebar::-webkit-scrollbar { width: 4px; }
+    .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .section {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section-label {
+      font-size: 0.62rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--text-dim);
+      margin-bottom: 10px;
+      font-family: var(--font-mono);
+    }
+
+    /* Tool Buttons (Start/End/Wall) */
+    .tool-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .tool-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      width: 100%;
+      text-align: left;
+    }
+    .tool-btn:hover { background: rgba(255,255,255,0.04); border-color: var(--muted); }
+    .tool-btn.active {
+      border-color: var(--accent);
+      background: rgba(0,212,255,0.08);
+      color: var(--accent);
+      box-shadow: var(--glow-cyan);
+    }
+    .tool-btn.active.goal-tool { border-color: var(--red); background: rgba(255,51,85,0.08); color: var(--red); box-shadow: var(--glow-red); }
+    .tool-btn.active.wall-tool { border-color: var(--muted); background: rgba(74,85,104,0.2); color: var(--text); }
+    .tool-btn.active.eraser-tool { border-color: var(--yellow); background: rgba(255,215,0,0.08); color: var(--yellow); }
+    .tool-dot {
+      width: 14px; height: 14px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    /* Algorithm Buttons */
+    .algo-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .algo-btn {
+      padding: 8px 6px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-align: center;
+    }
+    .algo-btn:hover { color: var(--text); border-color: var(--muted); }
+    .algo-btn.selected {
+      background: rgba(123,47,255,0.15);
+      border-color: var(--accent2);
+      color: #c4a8ff;
+      box-shadow: var(--glow-purple);
+    }
+    .algo-btn.compare-selected {
+      background: rgba(0,212,255,0.1);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* Mode Toggle */
+    .mode-toggle {
+      display: flex;
+      background: rgba(0,0,0,0.3);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .mode-btn {
+      flex: 1;
+      padding: 7px;
+      border: none;
+      background: transparent;
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .mode-btn.active { background: var(--accent2); color: #fff; }
+
+    /* Action buttons */
+    .action-group { display: flex; flex-direction: column; gap: 6px; }
+    .action-btn {
+      padding: 9px 12px;
+      border-radius: var(--radius);
+      border: none;
+      font-family: var(--font-ui);
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.18s;
+      letter-spacing: 0.5px;
+      width: 100%;
+    }
+    .btn-run {
+      background: linear-gradient(135deg, #00d4ff 0%, #7b2fff 100%);
+      color: #fff;
+      box-shadow: 0 4px 20px rgba(0,212,255,0.25);
+    }
+    .btn-run:hover { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(0,212,255,0.4); }
+    .btn-run:active { transform: translateY(0); }
+    .btn-run:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    .btn-clear {
+      background: transparent;
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+    }
+    .btn-clear:hover { border-color: var(--muted); color: var(--text); }
+    .btn-reset {
+      background: transparent;
+      color: var(--red);
+      border: 1px solid rgba(255,51,85,0.3);
+    }
+    .btn-reset:hover { background: rgba(255,51,85,0.08); border-color: var(--red); }
+    .btn-maze {
+      background: transparent;
+      color: var(--yellow);
+      border: 1px solid rgba(255,215,0,0.3);
+    }
+    .btn-maze:hover { background: rgba(255,215,0,0.08); border-color: var(--yellow); }
+
+    /* Slider */
+    .slider-row { display: flex; align-items: center; gap: 10px; }
+    .slider-label { font-size: 0.72rem; color: var(--text-dim); font-family: var(--font-mono); min-width: 30px; }
+    input[type=range] {
+      flex: 1;
+      -webkit-appearance: none;
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+      box-shadow: var(--glow-cyan);
+    }
+    input[type=range].grid-slider::-webkit-slider-thumb { background: var(--accent2); box-shadow: var(--glow-purple); }
+
+    /* LEGEND */
+    .legend {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.7rem;
+      color: var(--text-dim);
+    }
+    .legend-dot {
+      width: 12px; height: 12px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    /* Stats section */
+    .stats-display {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.75rem;
+    }
+    .stat-key { color: var(--text-dim); font-family: var(--font-mono); }
+    .stat-val {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--accent);
+      font-weight: bold;
+    }
+    .stat-val.green { color: var(--green); }
+    .stat-val.yellow { color: var(--yellow); }
+    .stat-val.red { color: var(--red); }
+
+    /* Comparison table */
+    #compare-table {
+      display: none;
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.68rem;
+      font-family: var(--font-mono);
+    }
+    #compare-table th {
+      color: var(--text-dim);
+      padding: 4px 6px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    #compare-table td {
+      padding: 5px 6px;
+      border-bottom: 1px solid rgba(30,42,58,0.6);
+      color: var(--text);
+    }
+    #compare-table tr:last-child td { border-bottom: none; }
+    #compare-table .best { color: var(--green); font-weight: bold; }
+
+    /* ============================================================
+       GRID AREA
+       ============================================================ */
+    .grid-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      position: relative;
+      overflow: hidden;
+      padding: 20px;
+    }
+
+    .grid-wrapper {
+      position: relative;
+    }
+
+    canvas#grid-canvas {
+      display: block;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 0 40px rgba(0,0,0,0.6), 0 0 1px rgba(0,212,255,0.3) inset;
+      cursor: crosshair;
+    }
+
+    /* Status bar below grid */
+    .status-bar {
+      margin-top: 12px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      height: 18px;
+      text-align: center;
+    }
+    .status-bar .hl { color: var(--accent); }
+    .status-bar .running { color: var(--yellow); }
+    .status-bar .done { color: var(--green); }
+    .status-bar .error { color: var(--red); }
+
+    /* Corner grid decorations */
+    .corner {
+      position: absolute;
+      width: 12px; height: 12px;
+      border-color: var(--accent);
+      border-style: solid;
+      opacity: 0.4;
+    }
+    .corner.tl { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+    .corner.tr { top: -1px; right: -1px; border-width: 2px 2px 0 0; }
+    .corner.bl { bottom: -1px; left: -1px; border-width: 0 0 2px 2px; }
+    .corner.br { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+
+    /* ============================================================
+       TOAST NOTIFICATION
+       ============================================================ */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--panel);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      padding: 9px 20px;
+      border-radius: 20px;
+      transition: transform 0.3s ease;
+      z-index: 1000;
+      pointer-events: none;
+      box-shadow: var(--glow-cyan);
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* Spinner for running */
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .pulse { animation: pulse 1s infinite; }
+
+    /* Grid size display */
+    .grid-size-display {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--accent2);
+      text-align: center;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div>
+    <div class="logo">PATH<span>FINDER</span>.EXE</div>
+    <div class="tagline">Algorithm Visualizer — BFS · DFS · A* · Greedy</div>
+  </div>
+  <div class="header-badge">v1.0.0 · CS PROJECT</div>
+</header>
+
+<!-- MAIN APP -->
+<div class="app">
+
+  <!-- ==================== SIDEBAR ==================== -->
+  <aside class="sidebar">
+
+    <!-- TOOL SELECT -->
+    <div class="section">
+      <div class="section-label">// draw mode</div>
+      <div class="tool-group">
+        <button class="tool-btn active" id="tool-start" onclick="setTool('start')">
+          <span class="tool-dot" style="background:#00ff88;box-shadow:0 0 6px #00ff8888;"></span> Set Start
+        </button>
+        <button class="tool-btn goal-tool" id="tool-goal" onclick="setTool('goal')">
+          <span class="tool-dot" style="background:#ff3355;box-shadow:0 0 6px #ff335588;"></span> Set Goal
+        </button>
+        <button class="tool-btn wall-tool" id="tool-wall" onclick="setTool('wall')">
+          <span class="tool-dot" style="background:#2a3445;border:1px solid #4a5568;"></span> Draw Wall
+        </button>
+        <button class="tool-btn eraser-tool" id="tool-eraser" onclick="setTool('eraser')">
+          <span class="tool-dot" style="background:transparent;border:1px solid #ffd700;"></span> Eraser
+        </button>
+      </div>
+    </div>
+
+    <!-- MODE -->
+    <div class="section">
+      <div class="section-label">// mode</div>
+      <div class="mode-toggle">
+        <button class="mode-btn active" id="mode-single" onclick="setMode('single')">Single</button>
+        <button class="mode-btn" id="mode-compare" onclick="setMode('compare')">Compare All</button>
+      </div>
+    </div>
+
+    <!-- ALGORITHM SELECT -->
+    <div class="section" id="algo-section">
+      <div class="section-label">// algorithm</div>
+      <div class="algo-grid">
+        <button class="algo-btn selected" onclick="selectAlgo('bfs')" id="algo-bfs">BFS</button>
+        <button class="algo-btn" onclick="selectAlgo('dfs')" id="algo-dfs">DFS</button>
+        <button class="algo-btn" onclick="selectAlgo('astar')" id="algo-astar">A*</button>
+        <button class="algo-btn" onclick="selectAlgo('greedy')" id="algo-greedy">Greedy</button>
+      </div>
+      <div style="margin-top:8px;font-size:0.68rem;color:var(--text-dim);font-family:var(--font-mono);line-height:1.5;" id="algo-desc">
+        BFS explores nodes level by level, guaranteeing the shortest path in unweighted graphs.
+      </div>
+    </div>
+
+    <!-- SPEED CONTROL -->
+    <div class="section">
+      <div class="section-label">// animation speed</div>
+      <div class="slider-row">
+        <span class="slider-label">Slow</span>
+        <input type="range" id="speed-slider" min="1" max="10" value="5">
+        <span class="slider-label">Fast</span>
+      </div>
+    </div>
+
+    <!-- GRID SIZE -->
+    <div class="section">
+      <div class="section-label">// grid size</div>
+      <div class="slider-row">
+        <span class="slider-label" style="font-size:0.65rem">10</span>
+        <input type="range" class="grid-slider" id="grid-slider" min="10" max="40" value="20">
+        <span class="slider-label" style="font-size:0.65rem">40</span>
+      </div>
+      <div class="grid-size-display" id="grid-size-display">20 × 20</div>
+    </div>
+
+    <!-- ACTIONS -->
+    <div class="section">
+      <div class="section-label">// actions</div>
+      <div class="action-group">
+        <button class="action-btn btn-run" id="btn-run" onclick="runVisualization()">▶ RUN ALGORITHM</button>
+        <button class="action-btn btn-maze" onclick="generateMaze()">⬡ RANDOM MAZE</button>
+        <button class="action-btn btn-clear" onclick="clearPath()">↺ CLEAR PATH</button>
+        <button class="action-btn btn-reset" onclick="resetGrid()">⊘ RESET ALL</button>
+      </div>
+    </div>
+
+    <!-- STATS -->
+    <div class="section">
+      <div class="section-label">// metrics</div>
+      <div class="stats-display" id="stats-display">
+        <div class="stat-row">
+          <span class="stat-key">algorithm</span>
+          <span class="stat-val" id="stat-algo">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">path length</span>
+          <span class="stat-val yellow" id="stat-path">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">nodes explored</span>
+          <span class="stat-val" id="stat-nodes">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">time taken</span>
+          <span class="stat-val green" id="stat-time">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">path found</span>
+          <span class="stat-val" id="stat-found">—</span>
+        </div>
+      </div>
+      <!-- Comparison table (shown in compare mode) -->
+      <div id="compare-wrapper" style="display:none; margin-top:8px;">
+        <table id="compare-table">
+          <thead>
+            <tr>
+              <th>Algo</th>
+              <th>Path</th>
+              <th>Visited</th>
+              <th>ms</th>
+            </tr>
+          </thead>
+          <tbody id="compare-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- LEGEND -->
+    <div class="section">
+      <div class="section-label">// legend</div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#00ff88;"></div> Start</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ff3355;"></div> Goal</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#1a2236;border:1px solid #4a5568;"></div> Wall</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#0a0c10;border:1px solid #1e2a3a;"></div> Empty</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#1a3a5c;border:1px solid #00aaff44;"></div> Visited</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#0d3322;border:1px solid #00ff8844;"></div> Frontier</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ffd700;box-shadow:0 0 4px #ffd70077;"></div> Path</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ff8c00;"></div> f(n) heat</div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ==================== GRID AREA ==================== -->
+  <main class="grid-area">
+    <div class="grid-wrapper" id="grid-wrapper">
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+      <canvas id="grid-canvas"></canvas>
+    </div>
+    <div class="status-bar" id="status-bar">
+      <span>Click to place <span class="hl">Start</span> → <span class="hl">Goal</span> → <span class="hl">Walls</span> → Hit <span class="hl">RUN</span></span>
+    </div>
+  </main>
+
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<script>
+/* ================================================================
+   PATHFINDING VISUALIZER — Complete Implementation
+   ================================================================
+   Modules (all in one file for portability):
+     1. Grid State & Rendering
+     2. Drawing / Input Handling
+     3. Algorithm Implementations (BFS, DFS, A*, Greedy)
+     4. Animation Engine
+     5. Maze Generator (Recursive Division)
+     6. UI / Stats / Mode
+   ================================================================ */
+
+// ================================================================
+// 1. GRID STATE & CANVAS SETUP
+// ================================================================
+
+const canvas  = document.getElementById('grid-canvas');
+const ctx     = canvas.getContext('2d');
+
+// Grid configuration
+let COLS      = 20;
+let ROWS      = 20;
+let CELL      = 28;   // pixels per cell
+
+// Cell type constants
+const EMPTY   = 0;
+const WALL    = 1;
+const START   = 2;
+const GOAL    = 3;
+const VISITED = 4;
+const FRONTIER= 5;
+const PATH    = 6;
+
+// Grid state: 2D array of cell types
+let grid      = [];
+// Start and goal positions {r, c}
+let startPos  = null;
+let goalPos   = null;
+// Current selected tool
+let currentTool = 'start';
+// Current selected algorithm
+let currentAlgo = 'bfs';
+// Mode: 'single' or 'compare'
+let currentMode = 'single';
+// Is an animation currently running?
+let isRunning  = false;
+// Animation interval ID
+let animId     = null;
+// Mouse state
+let mouseDown  = false;
+
+// Colors palette (maps cell types and states)
+const COLORS = {
+  empty:     '#0d1117',
+  wall:      '#1a2236',
+  wallBorder:'#2a3445',
+  start:     '#00ff88',
+  startGlow: 'rgba(0,255,136,0.3)',
+  goal:      '#ff3355',
+  goalGlow:  'rgba(255,51,85,0.3)',
+  visited:   '#0d2a4a',
+  visitedBorder: 'rgba(0,100,180,0.4)',
+  frontier:  '#0d3322',
+  frontierBorder: 'rgba(0,180,80,0.4)',
+  path:      '#ffd700',
+  pathGlow:  'rgba(255,215,0,0.3)',
+  grid:      '#13192a',
+};
+
+/* Initialize the grid with empty cells */
+function initGrid() {
+  grid = [];
+  for (let r = 0; r < ROWS; r++) {
+    grid.push(new Array(COLS).fill(EMPTY));
+  }
+  startPos = null;
+  goalPos  = null;
+}
+
+/* Resize canvas based on grid dimensions */
+function resizeCanvas() {
+  const maxW = window.innerWidth - 280 - 48;
+  const maxH = window.innerHeight - 80 - 60;
+  CELL = Math.max(14, Math.min(36, Math.floor(Math.min(maxW / COLS, maxH / ROWS))));
+  canvas.width  = COLS * CELL;
+  canvas.height = ROWS * CELL;
+}
+
+// ================================================================
+// 2. RENDERING ENGINE
+// ================================================================
+
+/* Draw entire grid to canvas */
+function drawGrid() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Draw background
+  ctx.fillStyle = COLORS.empty;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Draw grid lines
+  ctx.strokeStyle = COLORS.grid;
+  ctx.lineWidth = 0.5;
+  for (let c = 0; c <= COLS; c++) {
+    ctx.beginPath();
+    ctx.moveTo(c * CELL, 0);
+    ctx.lineTo(c * CELL, ROWS * CELL);
+    ctx.stroke();
+  }
+  for (let r = 0; r <= ROWS; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, r * CELL);
+    ctx.lineTo(COLS * CELL, r * CELL);
+    ctx.stroke();
+  }
+
+  // Draw each cell
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      drawCell(r, c);
+    }
+  }
+}
+
+/* Draw a single cell at (r, c) */
+function drawCell(r, c) {
+  const x = c * CELL;
+  const y = r * CELL;
+  const pad = 1;
+  const type = grid[r][c];
+
+  // Determine fill color and optional glow
+  let fillColor = null;
+  let glowColor = null;
+  let borderColor = null;
+  let symbol = null;
+
+  // Start node overrides everything except type
+  if (startPos && startPos.r === r && startPos.c === c) {
+    fillColor   = COLORS.start;
+    glowColor   = COLORS.startGlow;
+    symbol      = 'S';
+  } else if (goalPos && goalPos.r === r && goalPos.c === c) {
+    fillColor   = COLORS.goal;
+    glowColor   = COLORS.goalGlow;
+    symbol      = 'G';
+  } else {
+    switch(type) {
+      case WALL:
+        fillColor   = COLORS.wall;
+        borderColor = COLORS.wallBorder;
+        break;
+      case VISITED:
+        fillColor   = COLORS.visited;
+        borderColor = COLORS.visitedBorder;
+        break;
+      case FRONTIER:
+        fillColor   = COLORS.frontier;
+        borderColor = COLORS.frontierBorder;
+        break;
+      case PATH:
+        fillColor   = COLORS.path;
+        glowColor   = COLORS.pathGlow;
+        break;
+      default:
+        return; // empty cell — background already drawn
+    }
+  }
+
+  // Draw glow (soft background spread)
+  if (glowColor) {
+    ctx.fillStyle = glowColor;
+    ctx.fillRect(x - 1, y - 1, CELL + 2, CELL + 2);
+  }
+
+  // Draw cell fill
+  ctx.fillStyle = fillColor;
+  ctx.fillRect(x + pad, y + pad, CELL - pad * 2, CELL - pad * 2);
+
+  // Draw border accent
+  if (borderColor) {
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + pad + 0.5, y + pad + 0.5, CELL - pad * 2 - 1, CELL - pad * 2 - 1);
+  }
+
+  // Draw symbol for start/goal
+  if (symbol && CELL >= 18) {
+    ctx.fillStyle = '#000';
+    ctx.font = `bold ${Math.max(10, CELL * 0.42)}px 'Exo 2', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(symbol, x + CELL / 2, y + CELL / 2);
+  }
+}
+
+// ================================================================
+// 3. INPUT HANDLING — Mouse Drawing
+// ================================================================
+
+canvas.addEventListener('mousedown', e => {
+  if (isRunning) return;
+  mouseDown = true;
+  handleClick(e);
+});
+canvas.addEventListener('mousemove', e => {
+  if (!mouseDown || isRunning) return;
+  handleClick(e, true);
+});
+canvas.addEventListener('mouseup',   () => mouseDown = false);
+canvas.addEventListener('mouseleave',() => mouseDown = false);
+
+/* Touch support */
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  handleTouch(e);
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  handleTouch(e);
+}, { passive: false });
+
+function handleTouch(e) {
+  if (isRunning) return;
+  const touch = e.touches[0];
+  const rect  = canvas.getBoundingClientRect();
+  const c     = Math.floor((touch.clientX - rect.left) / CELL);
+  const r     = Math.floor((touch.clientY - rect.top)  / CELL);
+  if (!inBounds(r, c)) return;
+  applyTool(r, c, currentTool === 'wall');
+}
+
+function handleClick(e, isDrag = false) {
+  const rect = canvas.getBoundingClientRect();
+  const c    = Math.floor((e.clientX - rect.left) / CELL);
+  const r    = Math.floor((e.clientY - rect.top)  / CELL);
+  if (!inBounds(r, c)) return;
+  applyTool(r, c, isDrag);
+}
+
+function applyTool(r, c, isDrag) {
+  // Don't overwrite start/goal with drag
+  if (isDrag && (grid[r][c] === START || grid[r][c] === GOAL)) return;
+
+  switch (currentTool) {
+    case 'start':
+      if (startPos) grid[startPos.r][startPos.c] = EMPTY;
+      startPos = { r, c };
+      grid[r][c] = START;
+      break;
+    case 'goal':
+      if (goalPos) grid[goalPos.r][goalPos.c] = EMPTY;
+      goalPos = { r, c };
+      grid[r][c] = GOAL;
+      break;
+    case 'wall':
+      if (!isStartOrGoal(r, c)) grid[r][c] = WALL;
+      break;
+    case 'eraser':
+      if (!isStartOrGoal(r, c)) grid[r][c] = EMPTY;
+      break;
+  }
+  drawCell(r, c);
+}
+
+function isStartOrGoal(r, c) {
+  return (startPos && startPos.r === r && startPos.c === c) ||
+         (goalPos  && goalPos.r  === r && goalPos.c  === c);
+}
+
+function inBounds(r, c) {
+  return r >= 0 && r < ROWS && c >= 0 && c < COLS;
+}
+
+// ================================================================
+// 4. ALGORITHM IMPLEMENTATIONS
+// ================================================================
+/*
+   Each algorithm returns:
+   {
+     visitedOrder: [{r,c}, ...]  — cells in order they were explored
+     path:         [{r,c}, ...]  — final path from start to goal (or null)
+     nodesExplored: Number
+     pathLength:   Number | null
+   }
+*/
+
+const DIRS = [[-1,0],[1,0],[0,-1],[0,1]]; // 4-directional movement
+
+/* ---- BFS (Breadth-First Search) ----
+   Uses a QUEUE (FIFO). Explores layer by layer.
+   GUARANTEES shortest path for unweighted graphs.
+   Time: O(V+E), Space: O(V)                           */
+function bfs(grid, start, goal) {
+  const visited = new Set();
+  const visitedOrder = [];
+  // parentMap stores how we reached each cell
+  const parentMap = {};
+
+  const queue = [start];
+  visited.add(key(start));
+  parentMap[key(start)] = null;
+
+  while (queue.length > 0) {
+    const curr = queue.shift(); // FIFO — dequeue from front
+    visitedOrder.push(curr);
+
+    // Goal check
+    if (curr.r === goal.r && curr.c === goal.c) {
+      return buildResult(visitedOrder, parentMap, start, goal);
+    }
+
+    // Explore neighbors in 4 directions
+    for (const [dr, dc] of DIRS) {
+      const nr = curr.r + dr;
+      const nc = curr.c + dc;
+      const nk = `${nr},${nc}`;
+      if (!inBounds(nr, nc) || visited.has(nk) || grid[nr][nc] === WALL) continue;
+      visited.add(nk);
+      parentMap[nk] = curr;
+      queue.push({ r: nr, c: nc });
+    }
+  }
+  // No path found
+  return { visitedOrder, path: null, nodesExplored: visitedOrder.length, pathLength: null };
+}
+
+/* ---- DFS (Depth-First Search) ----
+   Uses a STACK (LIFO). Plunges deep before backtracking.
+   Does NOT guarantee shortest path.
+   Time: O(V+E), Space: O(V)                           */
+function dfs(grid, start, goal) {
+  const visited  = new Set();
+  const visitedOrder = [];
+  const parentMap = {};
+
+  const stack = [start];
+  parentMap[key(start)] = null;
+
+  while (stack.length > 0) {
+    const curr = stack.pop(); // LIFO — pop from top
+    const ck   = key(curr);
+
+    if (visited.has(ck)) continue;
+    visited.add(ck);
+    visitedOrder.push(curr);
+
+    if (curr.r === goal.r && curr.c === goal.c) {
+      return buildResult(visitedOrder, parentMap, start, goal);
+    }
+
+    for (const [dr, dc] of DIRS) {
+      const nr = curr.r + dr;
+      const nc = curr.c + dc;
+      const nk = `${nr},${nc}`;
+      if (!inBounds(nr, nc) || visited.has(nk) || grid[nr][nc] === WALL) continue;
+      if (!parentMap.hasOwnProperty(nk)) parentMap[nk] = curr;
+      stack.push({ r: nr, c: nc });
+    }
+  }
+  return { visitedOrder, path: null, nodesExplored: visitedOrder.length, pathLength: null };
+}
+
+/* ---- A* Search ----
+   Combines g(n) [cost from start] + h(n) [heuristic to goal].
+   f(n) = g(n) + h(n)
+   Uses Manhattan distance as heuristic: |Δr| + |Δc|
+   GUARANTEES shortest path with admissible heuristic.
+   More efficient than BFS by being goal-directed.
+   Time: O(E log V), Space: O(V)                        */
+function astar(grid, start, goal) {
+  const visitedOrder = [];
+  const parentMap    = {};
+  const gScore       = {}; // cost from start to each node
+  const fScore       = {}; // f = g + h
+  const openSet      = new MinHeap(); // priority queue by f score
+  const closedSet    = new Set();
+
+  const startKey = key(start);
+  gScore[startKey] = 0;
+  fScore[startKey] = heuristic(start, goal);
+  parentMap[startKey] = null;
+  openSet.push({ node: start, f: fScore[startKey] });
+
+  while (!openSet.isEmpty()) {
+    const { node: curr } = openSet.pop(); // node with lowest f
+    const ck = key(curr);
+
+    if (closedSet.has(ck)) continue;
+    closedSet.add(ck);
+    visitedOrder.push(curr);
+
+    if (curr.r === goal.r && curr.c === goal.c) {
+      return buildResult(visitedOrder, parentMap, start, goal);
+    }
+
+    for (const [dr, dc] of DIRS) {
+      const nr  = curr.r + dr;
+      const nc  = curr.c + dc;
+      const nk  = `${nr},${nc}`;
+      if (!inBounds(nr, nc) || closedSet.has(nk) || grid[nr][nc] === WALL) continue;
+
+      const neighbor  = { r: nr, c: nc };
+      const tentG     = (gScore[ck] ?? Infinity) + 1; // uniform cost (weight = 1)
+      const currentG  = gScore[nk] ?? Infinity;
+
+      if (tentG < currentG) {
+        // Found a better path to neighbor
+        gScore[nk]     = tentG;
+        fScore[nk]     = tentG + heuristic(neighbor, goal);
+        parentMap[nk]  = curr;
+        openSet.push({ node: neighbor, f: fScore[nk] });
+      }
+    }
+  }
+  return { visitedOrder, path: null, nodesExplored: visitedOrder.length, pathLength: null };
+}
+
+/* ---- Greedy Best-First Search ----
+   Like A* but ONLY uses h(n), ignoring g(n).
+   Very fast in practice but NOT guaranteed optimal.
+   May find suboptimal paths.
+   Time: O(E log V), Space: O(V)                        */
+function greedy(grid, start, goal) {
+  const visitedOrder = [];
+  const parentMap    = {};
+  const openSet      = new MinHeap();
+  const visited      = new Set();
+
+  parentMap[key(start)] = null;
+  openSet.push({ node: start, f: heuristic(start, goal) });
+
+  while (!openSet.isEmpty()) {
+    const { node: curr } = openSet.pop();
+    const ck = key(curr);
+
+    if (visited.has(ck)) continue;
+    visited.add(ck);
+    visitedOrder.push(curr);
+
+    if (curr.r === goal.r && curr.c === goal.c) {
+      return buildResult(visitedOrder, parentMap, start, goal);
+    }
+
+    for (const [dr, dc] of DIRS) {
+      const nr = curr.r + dr;
+      const nc = curr.c + dc;
+      const nk = `${nr},${nc}`;
+      if (!inBounds(nr, nc) || visited.has(nk) || grid[nr][nc] === WALL) continue;
+      if (!parentMap.hasOwnProperty(nk)) parentMap[nk] = curr;
+      openSet.push({ node: { r: nr, c: nc }, f: heuristic({ r: nr, c: nc }, goal) });
+    }
+  }
+  return { visitedOrder, path: null, nodesExplored: visitedOrder.length, pathLength: null };
+}
+
+/* Manhattan distance heuristic: |Δrow| + |Δcol| */
+function heuristic(a, b) {
+  return Math.abs(a.r - b.r) + Math.abs(a.c - b.c);
+}
+
+/* Reconstruct path from parentMap by backtracking from goal */
+function buildResult(visitedOrder, parentMap, start, goal) {
+  const path = [];
+  let curr   = goal;
+  while (curr !== null) {
+    path.unshift(curr);
+    curr = parentMap[key(curr)];
+  }
+  return {
+    visitedOrder,
+    path: path.length > 1 ? path : null,
+    nodesExplored: visitedOrder.length,
+    pathLength: path.length > 1 ? path.length - 1 : null,
+  };
+}
+
+function key(node) { return `${node.r},${node.c}`; }
+
+/* ---- MinHeap — Priority Queue for A* and Greedy ----
+   Maintains elements sorted by f value in O(log n)      */
+class MinHeap {
+  constructor() { this.data = []; }
+
+  push(item) {
+    this.data.push(item);
+    this._bubbleUp(this.data.length - 1);
+  }
+
+  pop() {
+    const top  = this.data[0];
+    const last = this.data.pop();
+    if (this.data.length > 0) {
+      this.data[0] = last;
+      this._sinkDown(0);
+    }
+    return top;
+  }
+
+  isEmpty() { return this.data.length === 0; }
+
+  _bubbleUp(i) {
+    while (i > 0) {
+      const parent = Math.floor((i - 1) / 2);
+      if (this.data[parent].f <= this.data[i].f) break;
+      [this.data[parent], this.data[i]] = [this.data[i], this.data[parent]];
+      i = parent;
+    }
+  }
+
+  _sinkDown(i) {
+    const n = this.data.length;
+    while (true) {
+      let smallest = i;
+      const l = 2 * i + 1, r = 2 * i + 2;
+      if (l < n && this.data[l].f < this.data[smallest].f) smallest = l;
+      if (r < n && this.data[r].f < this.data[smallest].f) smallest = r;
+      if (smallest === i) break;
+      [this.data[i], this.data[smallest]] = [this.data[smallest], this.data[i]];
+      i = smallest;
+    }
+  }
+}
+
+// ================================================================
+// 5. ANIMATION ENGINE
+// ================================================================
+
+let animationSpeed = 5; // 1-10 scale
+
+/* Map speed slider (1-10) → delay in ms */
+function speedToDelay(s) {
+  // Speed 10 → 1ms, speed 1 → 100ms
+  return Math.round(101 - s * 10);
+}
+
+/* Run algorithm and animate results */
+async function runVisualization() {
+  if (isRunning) return;
+  if (!startPos || !goalPos) {
+    showToast('Place Start (S) and Goal (G) first!');
+    return;
+  }
+
+  if (currentMode === 'single') {
+    await runSingle(currentAlgo);
+  } else {
+    await runCompare();
+  }
+}
+
+/* Run one algorithm with animation */
+async function runSingle(algo) {
+  isRunning = true;
+  document.getElementById('btn-run').disabled = true;
+  clearPathCells();
+
+  setStatus(`<span class="running pulse">▶ Running ${algoLabel(algo)}...</span>`);
+
+  const algoFn  = getAlgoFn(algo);
+  const t0      = performance.now();
+  const result  = algoFn(grid, startPos, goalPos);
+  const t1      = performance.now();
+
+  await animateVisited(result.visitedOrder, algo);
+  if (result.path) await animatePath(result.path);
+
+  updateStats(algo, result, t1 - t0);
+  setStatus(result.path
+    ? `<span class="done">✓ ${algoLabel(algo)}: Path found — ${result.pathLength} steps, ${result.nodesExplored} cells explored</span>`
+    : `<span class="error">✗ ${algoLabel(algo)}: No path exists</span>`);
+
+  isRunning = false;
+  document.getElementById('btn-run').disabled = false;
+}
+
+/* Run all 4 algorithms and show comparison */
+async function runCompare() {
+  isRunning = true;
+  document.getElementById('btn-run').disabled = true;
+  clearPathCells();
+
+  const algos   = ['bfs', 'dfs', 'astar', 'greedy'];
+  const results = {};
+
+  // Compute all results first (instant)
+  for (const algo of algos) {
+    const t0 = performance.now();
+    results[algo] = getAlgoFn(algo)(grid, startPos, goalPos);
+    results[algo].time = performance.now() - t0;
+  }
+
+  // Animate them one by one with different colors
+  for (const algo of algos) {
+    clearPathCells();
+    setStatus(`<span class="running pulse">▶ Animating ${algoLabel(algo)}...</span>`);
+    await animateVisited(results[algo].visitedOrder, algo);
+    if (results[algo].path) await animatePath(results[algo].path);
+    await sleep(300); // Brief pause between algos
+  }
+
+  // Show final comparison on BFS (the shortest path one)
+  clearPathCells();
+  if (results['bfs'].path) await animatePath(results['bfs'].path);
+
+  showCompareTable(results);
+  setStatus(`<span class="done">✓ Comparison complete — all 4 algorithms run</span>`);
+  isRunning = false;
+  document.getElementById('btn-run').disabled = false;
+}
+
+/* Animate visited cells one by one */
+async function animateVisited(cells, algo) {
+  const delay = speedToDelay(animationSpeed);
+  for (const cell of cells) {
+    if (isStartOrGoal(cell.r, cell.c)) continue;
+    grid[cell.r][cell.c] = VISITED;
+    drawCell(cell.r, cell.c);
+    if (delay > 2) await sleep(delay);
+  }
+}
+
+/* Animate the final path */
+async function animatePath(path) {
+  const delay = speedToDelay(animationSpeed);
+  for (const cell of path) {
+    if (isStartOrGoal(cell.r, cell.c)) continue;
+    grid[cell.r][cell.c] = PATH;
+    drawCell(cell.r, cell.c);
+    if (delay > 1) await sleep(Math.max(delay * 1.5, 20));
+  }
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// ================================================================
+// 6. MAZE GENERATOR — Recursive Division Algorithm
+// ================================================================
+/*
+   Recursive Division creates realistic-looking mazes:
+   1. Start with empty grid (walls only on border)
+   2. Divide chamber by a horizontal or vertical wall with a gap
+   3. Recursively divide sub-chambers
+   This creates mazes with long corridors and interesting structure.
+*/
+
+function generateMaze() {
+  if (isRunning) return;
+  resetGrid(false); // reset without clearing start/goal
+
+  // Build border walls
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1) {
+        if (!isStartOrGoal(r, c)) grid[r][c] = WALL;
+      }
+    }
+  }
+
+  divide(1, 1, ROWS - 2, COLS - 2);
+  drawGrid();
+  showToast('Maze generated! Place start/goal and run.');
+}
+
+function divide(r1, c1, r2, c2) {
+  const height = r2 - r1 + 1;
+  const width  = c2 - c1 + 1;
+  if (height < 3 || width < 3) return;
+
+  // Choose split orientation: prefer to split along longer axis
+  const horiz = height > width
+    ? true
+    : width > height
+    ? false
+    : Math.random() < 0.5;
+
+  if (horiz) {
+    // Horizontal wall between r1 and r2 (must be even row for nice corridors)
+    const wallRow = r1 + 1 + 2 * Math.floor(Math.random() * Math.floor((height - 2) / 2));
+    // Random gap in wall
+    const gapCol  = c1 + 2 * Math.floor(Math.random() * Math.ceil(width / 2));
+    for (let c = c1; c <= c2; c++) {
+      if (c !== gapCol && !isStartOrGoal(wallRow, c)) {
+        grid[wallRow][c] = WALL;
+      }
+    }
+    divide(r1, c1, wallRow - 1, c2);
+    divide(wallRow + 1, c1, r2, c2);
+  } else {
+    // Vertical wall
+    const wallCol = c1 + 1 + 2 * Math.floor(Math.random() * Math.floor((width - 2) / 2));
+    const gapRow  = r1 + 2 * Math.floor(Math.random() * Math.ceil(height / 2));
+    for (let r = r1; r <= r2; r++) {
+      if (r !== gapRow && !isStartOrGoal(r, wallCol)) {
+        grid[r][wallCol] = WALL;
+      }
+    }
+    divide(r1, c1, r2, wallCol - 1);
+    divide(r1, wallCol + 1, r2, c2);
+  }
+}
+
+// ================================================================
+// 7. UI CONTROLS & HELPERS
+// ================================================================
+
+function setTool(tool) {
+  currentTool = tool;
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`tool-${tool}`).classList.add('active');
+}
+
+const ALGO_DESCS = {
+  bfs:    'BFS explores nodes level by level, guaranteeing the shortest path in unweighted graphs. Uses a queue (FIFO).',
+  dfs:    'DFS dives deep along one branch before backtracking. Fast but does NOT guarantee shortest path. Uses a stack (LIFO).',
+  astar:  'A* uses f(n) = g(n) + h(n). Guides search with Manhattan distance heuristic. Optimal and faster than BFS on open grids.',
+  greedy: 'Greedy Best-First only uses h(n). Very fast but may miss the optimal path — purely goal-directed.'
+};
+
+function selectAlgo(algo) {
+  if (currentMode === 'compare') return;
+  currentAlgo = algo;
+  document.querySelectorAll('.algo-btn').forEach(b => b.classList.remove('selected'));
+  document.getElementById(`algo-${algo}`).classList.add('selected');
+  document.getElementById('algo-desc').textContent = ALGO_DESCS[algo];
+}
+
+function setMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`mode-${mode}`).classList.add('active');
+
+  const algoSection = document.getElementById('algo-section');
+  const compareWrapper = document.getElementById('compare-wrapper');
+  const statsDisplay = document.getElementById('stats-display');
+
+  if (mode === 'compare') {
+    algoSection.style.opacity = '0.4';
+    algoSection.style.pointerEvents = 'none';
+    document.getElementById('btn-run').textContent = '▶ COMPARE ALL ALGOS';
+    compareWrapper.style.display = 'block';
+    statsDisplay.style.display = 'none';
+  } else {
+    algoSection.style.opacity = '1';
+    algoSection.style.pointerEvents = 'auto';
+    document.getElementById('btn-run').textContent = '▶ RUN ALGORITHM';
+    compareWrapper.style.display = 'none';
+    statsDisplay.style.display = 'flex';
+  }
+}
+
+function getAlgoFn(algo) {
+  return { bfs, dfs, astar, greedy }[algo];
+}
+
+function algoLabel(algo) {
+  return { bfs: 'BFS', dfs: 'DFS', astar: 'A*', greedy: 'Greedy' }[algo];
+}
+
+/* Update stats sidebar */
+function updateStats(algo, result, timeMs) {
+  document.getElementById('stat-algo').textContent    = algoLabel(algo);
+  document.getElementById('stat-path').textContent    = result.pathLength !== null ? result.pathLength + ' steps' : 'N/A';
+  document.getElementById('stat-nodes').textContent   = result.nodesExplored;
+  document.getElementById('stat-time').textContent    = timeMs.toFixed(2) + ' ms';
+  document.getElementById('stat-found').textContent   = result.path ? 'YES' : 'NO';
+  document.getElementById('stat-found').className     = 'stat-val ' + (result.path ? 'green' : 'red');
+}
+
+/* Show comparison table for all 4 algorithms */
+function showCompareTable(results) {
+  const tbody  = document.getElementById('compare-tbody');
+  tbody.innerHTML = '';
+  document.getElementById('compare-table').style.display = 'table';
+
+  const algos  = ['bfs', 'dfs', 'astar', 'greedy'];
+  // Find shortest path length and fewest visited
+  const paths  = algos.map(a => results[a].pathLength).filter(x => x !== null);
+  const visits = algos.map(a => results[a].nodesExplored);
+  const minPath  = paths.length ? Math.min(...paths) : null;
+  const minVisit = Math.min(...visits);
+
+  for (const algo of algos) {
+    const r = results[algo];
+    const tr = document.createElement('tr');
+    const pathTd   = r.pathLength !== null ? r.pathLength : '—';
+    const pathCls  = r.pathLength === minPath && minPath !== null ? 'best' : '';
+    const visitCls = r.nodesExplored === minVisit ? 'best' : '';
+    tr.innerHTML = `
+      <td style="color:var(--accent2)">${algoLabel(algo)}</td>
+      <td class="${pathCls}">${pathTd}</td>
+      <td class="${visitCls}">${r.nodesExplored}</td>
+      <td>${r.time.toFixed(1)}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+/* Clear only visited/frontier/path cells, keep walls/start/goal */
+function clearPath() {
+  if (isRunning) return;
+  clearPathCells();
+  drawGrid();
+  setStatus('Path cleared. Ready to run again.');
+}
+
+function clearPathCells() {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (grid[r][c] === VISITED || grid[r][c] === FRONTIER || grid[r][c] === PATH) {
+        grid[r][c] = EMPTY;
+      }
+    }
+  }
+}
+
+/* Full grid reset */
+function resetGrid(full = true) {
+  if (isRunning) return;
+  if (full) {
+    initGrid();
+  } else {
+    clearPathCells();
+  }
+  drawGrid();
+  resetStats();
+  setStatus('Grid reset. Draw your map and run an algorithm.');
+}
+
+function resetStats() {
+  ['stat-algo','stat-path','stat-nodes','stat-time','stat-found'].forEach(id => {
+    document.getElementById(id).textContent = '—';
+  });
+  document.getElementById('stat-found').className = 'stat-val';
+  document.getElementById('compare-tbody').innerHTML = '';
+}
+
+function setStatus(html) {
+  document.getElementById('status-bar').innerHTML = html;
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// ================================================================
+// 8. EVENT LISTENERS FOR CONTROLS
+// ================================================================
+
+document.getElementById('speed-slider').addEventListener('input', e => {
+  animationSpeed = parseInt(e.target.value);
+});
+
+document.getElementById('grid-slider').addEventListener('input', e => {
+  if (isRunning) return;
+  const size = parseInt(e.target.value);
+  COLS = size;
+  ROWS = size;
+  document.getElementById('grid-size-display').textContent = `${size} × ${size}`;
+  resizeCanvas();
+  initGrid();
+  drawGrid();
+  resetStats();
+  setStatus(`Grid resized to ${size}×${size}. Set start and goal.`);
+});
+
+window.addEventListener('resize', () => {
+  resizeCanvas();
+  drawGrid();
+});
+
+// ================================================================
+// 9. KEYBOARD SHORTCUTS
+// ================================================================
+document.addEventListener('keydown', e => {
+  if (isRunning) return;
+  switch(e.key) {
+    case '1': setTool('start'); break;
+    case '2': setTool('goal');  break;
+    case '3': setTool('wall');  break;
+    case '4': setTool('eraser'); break;
+    case 'b': case 'B': selectAlgo('bfs');    break;
+    case 'd': case 'D': selectAlgo('dfs');    break;
+    case 'a': case 'A': selectAlgo('astar');  break;
+    case 'g': case 'G': selectAlgo('greedy'); break;
+    case 'Enter': runVisualization(); break;
+    case 'r': case 'R': if(e.shiftKey) resetGrid(); else clearPath(); break;
+    case 'm': case 'M': generateMaze(); break;
+  }
+});
+
+// ================================================================
+// 10. INIT
+// ================================================================
+function init() {
+  resizeCanvas();
+  initGrid();
+  drawGrid();
+  setStatus('Click to place <span class="hl">Start (S)</span> → <span class="hl">Goal (G)</span> → <span class="hl">Walls</span> → Hit <span class="hl">RUN</span>');
+  showToast('Welcome! Keys: 1=Start 2=Goal 3=Wall 4=Erase');
+}
+
+init();
+</script>
+</body>
+</html>
